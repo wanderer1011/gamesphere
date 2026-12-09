@@ -6,11 +6,15 @@ import jwt from 'jsonwebtoken';
 import { join } from 'path';
 import { dirname } from 'path';
 import { fileURLToPath } from 'url';
-import 'dotenv/config';
+import dotenv from 'dotenv';
 import cookieparser from 'cookie-parser';
 import multer from 'multer';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const parentDirectory = join(__dirname, '..');
+// Load env files (first one to set a variable wins): .env.local (written by `neon init`), .env, js/.env
+dotenv.config({ path: join(parentDirectory, '.env.local') });
+dotenv.config({ path: join(parentDirectory, '.env') });
+dotenv.config({ path: join(__dirname, '.env') });
 const saltRounds = 10;
 const app = express();
 const port = process.env.PORT || 3002;
@@ -21,15 +25,22 @@ const upload = multer({
   }
 });
 
-const db = new pg.Client({
-  user: 'postgres.eedtbsbidvmugkhccwqd',
-  host: 'aws-0-ap-south-1.pooler.supabase.com',
-  database: 'postgres',
-  password: 'Gopi@123',
-  port: 5432,
+if (!process.env.DATABASE_URL) {
+  console.error("DATABASE_URL is not set. Add it to .env (local) or your host's environment variables.");
+  process.exit(1);
+}
+
+// A pool reconnects on its own; a single Client dies for good when the DB drops it.
+const db = new pg.Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: process.env.DATABASE_SSL === 'false' ? false : { rejectUnauthorized: false },
+  max: 5,
+  connectionTimeoutMillis: 10000,
 });
 
-db.connect();
+db.on('error', (err) => {
+  console.error('Postgres pool error:', err.message);
+});
 
 //Verifying a password
 async function verifyPassword(password, hash) {
@@ -113,23 +124,18 @@ app.use((req, res, next) => {
 
 
 
-app.get('/home', async(req, res) => {
+app.get('/home', async (req, res) => {
   const trendingQuery = `SELECT posts.*, users.username FROM posts JOIN users ON posts.id = users.id WHERE postid BETWEEN 6 AND 9 ORDER BY id DESC`;
+  try {
     const { rows } = await db.query(trendingQuery);
-    if (req.loggedin) {
-    const token = req.cookies.auth_token;
-    if (!token) {
-      return res.status(401).send('Access Denied');
-    }
-    try {
-      res.render('index', { loggedin: req.loggedin , posts: rows });
-    } catch (error) {
-      res.status(400).send('Invalid Token');
-    }
-  }else {
-    res.render('index', { loggedin: req.loggedin , posts: rows});
+    res.render('index', { loggedin: req.loggedin, posts: rows });
+  } catch (error) {
+    console.error('Database error:', error.message);
+    res.render('index', { loggedin: req.loggedin, posts: [] });
   }
 });
+
+app.get('/', (req, res) => res.redirect('/home'));
 
 app.get('/login', (req, res) => {
     res.render('login', { loggedin: req.loggedin });
@@ -165,8 +171,8 @@ app.get('/register', (req, res) => {
 
 app.post('/register', async (req, res) => {
   const { username, password } = req.body;
-  const hashedPassword = await hashPassword(password);
   try {
+    const hashedPassword = await hashPassword(password);
     const queryResult = await db.query('INSERT INTO users (username, password) VALUES ($1, $2)', [username, hashedPassword]);
     console.log('User registered');
     res.redirect('/login');
@@ -340,6 +346,10 @@ app.get('/latest', async (req, res) => {
     res.status(500).send('Internal Server Error');
   }
 });
+process.on('unhandledRejection', (err) => {
+  console.error('Unhandled rejection:', err);
+});
+
 app.listen(port, () => {
  console.log(`Server is running on port ${port}`);
 });

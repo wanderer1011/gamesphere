@@ -35,3 +35,10 @@
     <p>Access it on : https://gamesphere-ahm7.onrender.com/home</p>
     
     
+
+    <h2 id="setup">Running it yourself</h2>
+    <ol>
+        <li>Create a Postgres database (Supabase, Neon, Render Postgres, or local) and run <code>db/schema.sql</code> in its SQL editor.</li>
+        <li>Copy <code>.env.example</code> to <code>.env</code> and fill in <code>DATABASE_URL</code> and the two token secrets. On Render, set the same keys under Environment instead.</li>
+        <li><code>npm install</code> then <code>npm start</code> and open <code>http://localhost:3002/home</code>.</li>
+    </ol>
